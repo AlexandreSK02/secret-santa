@@ -1,0 +1,259 @@
+const express = require('express');
+const path = require('path');
+const { nanoid } = require('nanoid');
+const { pool, initDb } = require('./db');
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- Хелперы ----------
+async function getRoom(roomId) {
+  const res = await pool.query('SELECT * FROM rooms WHERE id = $1', [roomId]);
+  return res.rows[0];
+}
+
+async function getParticipants(roomId) {
+  const res = await pool.query(
+    'SELECT id, name FROM participants WHERE room_id = $1 ORDER BY id',
+    [roomId]
+  );
+  return res.rows;
+}
+
+// ---------- Создание комнаты ----------
+app.post('/api/rooms', async (req, res) => {
+  try {
+    const { name, description } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Название команды обязательно' });
+    }
+    const roomId = nanoid(10);
+    const adminToken = nanoid(24);
+    await pool.query(
+      'INSERT INTO rooms (id, name, description, admin_token, drawn, created_at) VALUES ($1, $2, $3, $4, FALSE, $5)',
+      [roomId, name.trim(), (description || '').trim(), adminToken, Date.now()]
+    );
+    res.json({ roomId, adminToken });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Получить комнату ----------
+app.get('/api/rooms/:roomId', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+
+    const participants = await getParticipants(room.id);
+    res.json({
+      id: room.id,
+      name: room.name,
+      description: room.description,
+      drawn: room.drawn,
+      participants,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Обновить название/описание ----------
+app.patch('/api/rooms/:roomId', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.admin_token !== req.body.adminToken) {
+      return res.status(403).json({ error: 'Нет прав' });
+    }
+    if (room.drawn) {
+      return res.status(400).json({ error: 'После жеребьёвки менять нельзя' });
+    }
+    const { name, description } = req.body;
+    await pool.query(
+      'UPDATE rooms SET name = $1, description = $2 WHERE id = $3',
+      [(name || room.name).trim(), (description !== undefined ? description : room.description).trim(), room.id]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Добавить участника ----------
+app.post('/api/rooms/:roomId/participants', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.drawn) return res.status(400).json({ error: 'Жеребьёвка уже проведена' });
+
+    const { name } = req.body;
+    if (!name || !name.trim()) return res.status(400).json({ error: 'Имя обязательно' });
+
+    const cleanName = name.trim();
+    const existing = await pool.query(
+      'SELECT 1 FROM participants WHERE room_id = $1 AND name = $2',
+      [room.id, cleanName]
+    );
+    if (existing.rows.length > 0) {
+      return res.status(400).json({ error: 'Такое имя уже есть' });
+    }
+
+    const id = nanoid(12);
+    const token = nanoid(32);
+    await pool.query(
+      'INSERT INTO participants (id, room_id, name, token) VALUES ($1, $2, $3, $4)',
+      [id, room.id, cleanName, token]
+    );
+    res.json({ id, name: cleanName, token });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Удалить участника ----------
+app.delete('/api/rooms/:roomId/participants/:participantId', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.admin_token !== req.body.adminToken) {
+      return res.status(403).json({ error: 'Нет прав' });
+    }
+    if (room.drawn) {
+      return res.status(400).json({ error: 'После жеребьёвки менять нельзя' });
+    }
+    await pool.query('DELETE FROM participants WHERE id = $1 AND room_id = $2', [
+      req.params.participantId,
+      room.id,
+    ]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Жеребьёвка ----------
+app.post('/api/rooms/:roomId/draw', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.admin_token !== req.body.adminToken) {
+      return res.status(403).json({ error: 'Только организатор может запустить жеребьёвку' });
+    }
+    if (room.drawn) return res.status(400).json({ error: 'Жеребьёвка уже проведена' });
+
+    const parts = await getParticipants(room.id);
+    if (parts.length < 2) {
+      return res.status(400).json({ error: 'Нужно минимум 2 участника' });
+    }
+
+    const n = parts.length;
+    let shuffled;
+    let attempts = 0;
+    const base = Array.from({ length: n }, (_, i) => i);
+
+    do {
+      shuffled = shuffle(base);
+      attempts++;
+      if (attempts > 1000) {
+        shuffled = base.map((_, i) => (i + 1) % n);
+        break;
+      }
+    } while (shuffled.some((v, i) => v === i));
+
+    // Транзакция: обновляем receiver_id и флаг drawn
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (let giverIdx = 0; giverIdx < n; giverIdx++) {
+        const receiverIdx = shuffled[giverIdx];
+        await client.query('UPDATE participants SET receiver_id = $1 WHERE id = $2', [
+          parts[receiverIdx].id,
+          parts[giverIdx].id,
+        ]);
+      }
+      await client.query('UPDATE rooms SET drawn = TRUE WHERE id = $1', [room.id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+
+    res.json({ ok: true, count: n });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ---------- Получить «своего» подопечного ----------
+app.get('/api/participants/:token', async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.id, p.name, p.room_id, p.receiver_id, r.name AS room_name, r.drawn
+       FROM participants p
+       JOIN rooms r ON r.id = p.room_id
+       WHERE p.token = $1`,
+      [req.params.token]
+    );
+    const row = result.rows[0];
+    if (!row) return res.status(404).json({ error: 'Участник не найден' });
+
+    if (!row.drawn) {
+      return res.json({
+        drawn: false,
+        participant: { name: row.name, roomName: row.room_name },
+      });
+    }
+
+    const receiverResult = await pool.query('SELECT name FROM participants WHERE id = $1', [
+      row.receiver_id,
+    ]);
+    const receiver = receiverResult.rows[0];
+
+    res.json({
+      drawn: true,
+      participant: { name: row.name, roomName: row.room_name },
+      receiver: receiver ? receiver.name : null,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- SPA fallback ----------
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// ---------- Запуск ----------
+const PORT = process.env.PORT || 3000;
+
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Сервер запущен на порту ${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error('Не удалось инициализировать базу данных:', err);
+    process.exit(1);
+  });
