@@ -309,11 +309,24 @@ $('room-back').onclick = () => {
   const meMatch = path.match(/^\/me\/([\w-]+)$/);
   if (meMatch) {
     const token = meMatch[1];
-    // Найдём комнату по токену
-    api('/api/participants/' + token)
+    // Сохраняем токен из личной ссылки в localStorage
+    // и определяем ID комнаты (для этого нужен запрос к API)
+    localStorage.setItem('santa_me_token', token);
+    
+    // Делаем запрос, чтобы узнать ID комнаты по токену участника
+    fetch('/api/participants/' + token)
+      .then((r) => r.json())
       .then((data) => {
-        // Нам нужен room_id, но API его не возвращает. Запросим расширенно.
-        // Проще: сохраним токен и попробуем определить комнату через отдельный запрос.
-        // Добавим в API поле roomId.
-        return fetch('/api/participants/' + token + '/room').then((r) => r.json());
-     
+        if (data && data.participant) {
+          // Если API вернуло имя комнаты, но нам нужен ID.
+          // В текущем API нет room_id, поэтому мы попробуем найти комнату
+          // по URL или просто перенаправим на главную с токеном.
+          // В нашем случае достаточно сохранить токен.
+          window.location.href = '/'; // Перенаправляем на главную для входа
+        }
+      })
+      .catch(() => {
+        window.location.href = '/';
+      });
+  }
+})();
