@@ -9,7 +9,8 @@
     body { min-height: 100vh; background: linear-gradient(145deg, #0b3b2e, #1a5a4a); padding: 1.5rem; display: flex; justify-content: center; align-items: flex-start; }
     .card { max-width: 760px; width: 100%; background: #fefcf7; border-radius: 2rem; padding: 2rem; box-shadow: 0 25px 40px -10px rgba(0,20,10,.5); }
     h1 { font-size: 2rem; color: #1e3b2f; margin-bottom: .4rem; display: flex; gap: .5rem; align-items: center; }
-    .subhead { color: #3b6e5c; border-left: 4px solid #b48c4b; padding-left: 1rem; margin-bottom: 1.5rem; font-size: .95rem; }
+    h3 { color: #1e3b2f; margin-bottom: .6rem; }
+    .subhead { color: #3b6e5c; border-left: 4px solid #b48c4b; padding-left: 1rem; margin-bottom: 1.5rem; font-size: .95rem; white-space: pre-line; }
     label { display: block; font-weight: 600; color: #1e3b2f; font-size: .85rem; text-transform: uppercase; margin-bottom: .4rem; }
     input, textarea { width: 100%; padding: .8rem 1rem; border: 2px solid #d9d0c0; border-radius: 1rem; font-size: 1rem; background: #fff; }
     input:focus, textarea:focus { outline: none; border-color: #b48c4b; }
@@ -24,25 +25,26 @@
     .btn-ghost { background: transparent; color: #5c4b36; border: 2px solid #d9d0c0; }
     .btn-ghost:hover { background: #efe8dc; }
     .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-wide { width: 100%; }
     .participants { display: flex; flex-direction: column; gap: .4rem; margin: 1rem 0; max-height: 260px; overflow-y: auto; }
-    .participant { background: #f8f4ec; border: 1px solid #e7dfd1; border-radius: 2rem; padding: .5rem .8rem .5rem 1.2rem; display: flex; justify-content: space-between; align-items: center; }
+    .participant { background: #f8f4ec; border: 1px solid #e7dfd1; border-radius: 1.2rem; padding: .5rem .8rem .5rem 1.2rem; display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; flex-shrink: 0; }
     .participant button { background: transparent; border: 1px solid #e0cbc0; color: #aa3e2b; border-radius: 2rem; padding: .2rem .7rem; cursor: pointer; }
     .participant button:hover { background: #f8e3dc; }
     .badge { background: #e7dfd1; border-radius: 50px; padding: .2rem .8rem; font-size: .8rem; font-weight: 600; color: #3b5e4e; }
     .muted { color: #8f9e94; font-style: italic; text-align: center; padding: 1rem; background: #f8f4ec; border-radius: 1rem; border: 1px dashed #cbbc9f; }
     .result { background: #eef5f1; border: 1px solid #cfe0d7; border-radius: 1.5rem; padding: 1.5rem; margin-top: 1.5rem; }
-    .result h3 { color: #1e3b2f; margin-bottom: .8rem; }
     .receiver { font-size: 1.4rem; font-weight: 700; color: #7a4d1f; background: #f9ebd8; display: inline-block; padding: .4rem 1.2rem; border-radius: 2rem; margin-top: .4rem; }
-    .link-box { background: #fff; border: 2px dashed #b48c4b; border-radius: 1rem; padding: .8rem 1rem; font-family: monospace; font-size: .9rem; word-break: break-all; margin-top: .6rem; }
-    .warn { color: #b1482b; font-size: .9rem; font-weight: 500; margin-top: .5rem; text-align: center; }
-    .hidden { display: none; }
+    .link-box { background: #fff; border: 2px dashed #b48c4b; border-radius: 1rem; padding: .8rem 1rem; font-family: monospace; font-size: .9rem; word-break: break-all; margin: .6rem 0; }
+    .warn { color: #b1482b; font-size: .9rem; font-weight: 500; margin-top: .8rem; text-align: center; }
     .actions { display: flex; gap: .8rem; flex-wrap: wrap; margin-top: 1.2rem; }
-    .copy-btn { background: #1e3b2f; color: #fff; border: none; border-radius: 2rem; padding: .4rem 1rem; cursor: pointer; font-size: .85rem; margin-left: .5rem; }
+    .copy-btn { background: #1e3b2f; color: #fff; border: none; border-radius: 2rem; padding: .4rem 1rem; cursor: pointer; font-size: .85rem; }
     .copy-btn:hover { background: #2b5843; }
     .small { font-size: .85rem; color: #5c6b62; }
+    .block { margin-top: 1.2rem; }
     .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
     .tab { background: #e7dfd1; border: none; padding: .5rem 1rem; border-radius: 2rem; cursor: pointer; font-weight: 600; color: #3b5e4e; }
     .tab.active { background: #1e3b2f; color: #fff; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -55,7 +57,7 @@
         <button class="btn btn-primary" id="go-create">Создать команду</button>
         <button class="btn btn-ghost" id="go-join">У меня есть ссылка</button>
       </div>
-      <div id="join-form" class="hidden" style="margin-top:1.2rem">
+      <div id="join-form" class="hidden block">
         <div class="field">
           <label>Вставьте ссылку или ID комнаты</label>
           <input id="join-input" placeholder="https://.../room/abc123 или abc123" />
@@ -88,76 +90,78 @@
       <h1><span>🎁</span> <span id="room-title"></span></h1>
       <div class="subhead" id="room-desc"></div>
 
-      <div id="admin-panel">
-        <div class="tabs">
-          <button class="tab active" id="tab-admin">Организатор</button>
-          <button class="tab" id="tab-participant">Я участник</button>
-        </div>
+      <div class="tabs hidden" id="tabs">
+        <button class="tab" id="tab-admin">Организатор</button>
+        <button class="tab" id="tab-participant">Я участник</button>
+      </div>
 
-        <!-- Админ-вкладка -->
-        <div id="admin-view">
-          <div class="small" style="margin-bottom:.8rem">
-            Ссылка для участников (отправьте её всем):
-          </div>
-          <div class="link-box" id="invite-link"></div>
-          <button class="copy-btn" id="copy-invite">Скопировать</button>
+      <!-- Вкладка организатора -->
+      <div id="admin-view" class="hidden">
+        <div class="small">Ссылка для участников (отправьте её всем):</div>
+        <div class="link-box" id="invite-link"></div>
+        <button class="copy-btn" id="copy-invite">Скопировать</button>
 
-          <div style="margin-top:1.2rem" class="small">
-            Ваша личная ссылка (только для вас — по ней вы увидите своего подопечного):
-          </div>
-          <div class="link-box" id="admin-personal-link"></div>
-          <button class="copy-btn" id="copy-admin-personal">Скопировать</button>
+        <h3 class="block">Участники <span class="badge" id="admin-count">0</span></h3>
+        <div class="participants" id="admin-participants"></div>
 
-          <h3 style="margin-top:1.5rem;color:#1e3b2f">Участники <span class="badge" id="admin-count">0</span></h3>
-          <div class="participants" id="admin-participants"></div>
-          <div class="row" style="margin-top:.6rem">
+        <div id="admin-add-form">
+          <div class="row">
             <input id="admin-add-name" placeholder="Имя участника" />
-            <button class="btn btn-dark" id="admin-add-btn">+</button>
+            <button class="btn btn-dark" id="admin-add-btn">Добавить</button>
           </div>
-          <div class="warn" id="admin-warn"></div>
-
-          <div class="actions">
-            <button class="btn btn-primary" id="draw-btn" disabled>🎲 Провести жеребьёвку</button>
-          </div>
-          <div class="small" style="margin-top:.6rem">
-            После жеребьёвки никто (включая вас) не увидит общий список пар. Каждый участник получит своего подопечного по личной ссылке.
-          </div>
+          <div class="small" style="margin-top:.4rem">Себя регистрируйте на вкладке «Я участник».</div>
         </div>
+        <div id="added-box" class="result hidden">
+          <div class="small">Личная ссылка для <strong id="added-name"></strong>. Отправьте её этому человеку: она показывается только сейчас.</div>
+          <div class="link-box" id="added-link"></div>
+          <button class="copy-btn" id="copy-added">Скопировать</button>
+        </div>
+        <div class="warn" id="admin-warn"></div>
 
-                <!-- Вкладка участника -->
-        <div id="participant-view" class="hidden">
-          <h3 style="color:#1e3b2f; margin-bottom: 1rem;">Присоединиться к игре</h3>
-          
+        <div class="actions">
+          <button class="btn btn-primary" id="draw-btn" disabled>🎲 Провести жеребьёвку</button>
+        </div>
+        <div class="small" style="margin-top:.6rem">
+          После жеребьёвки список пар не показывается. Каждый участник видит своего подопечного по личной ссылке.
+        </div>
+      </div>
+
+      <!-- Вкладка участника -->
+      <div id="participant-view" class="hidden">
+        <div id="register-form">
+          <h3>Присоединиться к игре</h3>
           <div class="field">
             <label>Ваше имя</label>
-            <input id="join-name" placeholder="Например: Александр" />
+            <input id="join-name" placeholder="Например: Александр" maxlength="60" />
           </div>
-          
           <div class="field">
             <label>Пожелания к подарку / О себе (необязательно)</label>
-            <textarea id="join-desc" placeholder="Что вы любите, что хотите получить, или просто пару слов о себе..."></textarea>
+            <textarea id="join-desc" maxlength="1000" placeholder="Что вы любите, что хотите получить, или пару слов о себе..."></textarea>
           </div>
+          <button class="btn btn-dark btn-wide" id="join-participant-btn">Зарегистрироваться</button>
+        </div>
+        <div class="warn" id="join-warn"></div>
 
-          <button class="btn btn-dark" id="join-participant-btn" style="width: 100%; margin-top: 0.5rem;">Войти в игру</button>
-          <div class="warn" id="join-warn" style="margin-top: 0.8rem;"></div>
-
-          <div id="my-result" class="result hidden" style="margin-top: 1.5rem;">
-            <h3>🎉 Вы — Тайный Санта для:</h3>
-            <div class="receiver" id="my-receiver"></div>
-            <div class="small" style="margin-top:.8rem">
-              Сохраните эту страницу. По этой ссылке вы всегда увидите своего подопечного.
-            </div>
-            <div id="my-receiver-desc" class="small" style="margin-top: 1rem; padding: 1rem; background: #fff; border-radius: 1rem;"></div>
-          </div>
+        <div id="my-result" class="result hidden">
+          <h3>🎉 Вы — Тайный Санта для:</h3>
+          <div class="receiver" id="my-receiver"></div>
+          <div id="my-receiver-desc" class="small block"></div>
         </div>
 
-      <!-- Общий список для всех (до жеребьёвки) -->
-      <div id="public-participants" style="margin-top:1.5rem">
-        <h3 style="color:#1e3b2f;margin-bottom:.5rem">Участники <span class="badge" id="public-count">0</span></h3>
+        <div id="my-link-box" class="block hidden">
+          <div class="small">Ваша личная ссылка. Сохраните её и никому не передавайте:</div>
+          <div class="link-box" id="my-link"></div>
+          <button class="copy-btn" id="copy-my-link">Скопировать</button>
+        </div>
+      </div>
+
+      <!-- Общий список (до жеребьёвки) -->
+      <div id="public-participants" class="block hidden">
+        <h3>Участники <span class="badge" id="public-count">0</span></h3>
         <div class="participants" id="public-list"></div>
       </div>
 
-      <div class="actions" style="margin-top:1.5rem">
+      <div class="actions">
         <button class="btn btn-ghost" id="room-back">На главную</button>
       </div>
     </div>

@@ -98,7 +98,7 @@ app.post('/api/rooms/:roomId/participants', async (req, res) => {
     const cleanDesc = (description || '').trim();
 
     const existing = await pool.query(
-      'SELECT 1 FROM participants WHERE room_id = $1 AND name = $2',
+      'SELECT 1 FROM participants WHERE room_id = $1 AND LOWER(name) = LOWER($2)',
       [room.id, cleanName]
     );
     if (existing.rows.length > 0) {
@@ -221,6 +221,7 @@ app.get('/api/participants/:token', async (req, res) => {
     if (!row.drawn) {
       return res.json({
         drawn: false,
+        roomId: row.room_id,
         participant: { name: row.name, roomName: row.room_name },
       });
     }
@@ -232,6 +233,7 @@ app.get('/api/participants/:token', async (req, res) => {
 
         res.json({
       drawn: true,
+      roomId: row.room_id,
       participant: { name: row.name, roomName: row.room_name },
       receiver: receiver ? receiver.name : null,
       receiverDescription: receiver ? receiver.description : null, // <-- Добавили это

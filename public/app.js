@@ -6,9 +6,28 @@ const api = (url, opts = {}) =>
     ...opts,
   }).then(async (r) => {
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Ошибка сервера');
+    if (!r.ok) {
+      const err = new Error(data.error || 'Ошибка сервера');
+      err.status = r.status;
+      throw err;
+    }
     return data;
   });
+
+// localStorage может быть недоступен (приватный режим, запрет хранения)
+const store = {
+  get(key) {
+    try { return localStorage.getItem(key); } catch (_) { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, value); } catch (_) {}
+  },
+  remove(key) {
+    try { localStorage.removeItem(key); } catch (_) {}
+  },
+};
+
+const show = (id, visible) => $(id).classList.toggle('hidden', !visible);
 
 // ---------- Состояние ----------
 const state = {
@@ -16,40 +35,37 @@ const state = {
   adminToken: null,
   participantToken: null,
   room: null,
-  isAdmin: false,
+  tab: 'participant',
 };
 
 function showScreen(id) {
-  ['screen-home', 'screen-create', 'screen-room'].forEach((s) => {
-    $(s).classList.add('hidden');
-  });
-  $(id).classList.remove('hidden');
+  ['screen-home', 'screen-create', 'screen-room'].forEach((s) => show(s, s === id));
 }
 
-function showWarn(el, msg) {
-  if (!el) return;
-  el.textContent = msg || '';
+function showWarn(id, msg) {
+  $(id).textContent = msg || '';
 }
 
 // ---------- Главная ----------
 $('go-create').onclick = () => showScreen('screen-create');
 $('create-back').onclick = () => showScreen('screen-home');
-
-$('go-join').onclick = () => {
-  $('join-form').classList.toggle('hidden');
-};
+$('go-join').onclick = () => $('join-form').classList.toggle('hidden');
 
 $('join-submit').onclick = () => {
   const raw = $('join-input').value.trim();
   if (!raw) return;
-  let roomId = raw;
+  let parts = [raw];
   try {
-    const u = new URL(raw);
-    const parts = u.pathname.split('/').filter(Boolean);
-    roomId = parts[parts.length - 1];
+    parts = new URL(raw).pathname.split('/').filter(Boolean);
   } catch (_) {}
-  if (!roomId) return;
-  loadRoom(roomId);
+  const last = parts[parts.length - 1];
+  if (!last) return;
+  // Личная ссылка участника или ссылка на комнату
+  if (parts[parts.length - 2] === 'me') {
+    location.href = '/me/' + encodeURIComponent(last);
+  } else {
+    location.href = '/room/' + encodeURIComponent(last);
+  }
 };
 
 // ---------- Создание комнаты ----------
@@ -57,34 +73,33 @@ $('create-submit').onclick = async () => {
   const name = $('create-name').value.trim();
   const description = $('create-desc').value.trim();
   if (!name) {
-    showWarn($('create-warn'), 'Введите название команды');
+    showWarn('create-warn', 'Введите название команды');
     return;
   }
+  $('create-submit').disabled = true;
   try {
     const res = await api('/api/rooms', {
       method: 'POST',
       body: JSON.stringify({ name, description }),
     });
-    state.adminToken = res.adminToken;
-    localStorage.setItem('santa_admin_' + res.roomId, res.adminToken);
-    loadRoom(res.roomId, true);
+    store.set('santa_admin_' + res.roomId, res.adminToken);
+    history.pushState(null, '', '/room/' + res.roomId);
+    await loadRoom(res.roomId, { adminToken: res.adminToken, tab: 'admin' });
   } catch (e) {
-    showWarn($('create-warn'), e.message);
+    showWarn('create-warn', e.message);
+  } finally {
+    $('create-submit').disabled = false;
   }
 };
 
 // ---------- Загрузка комнаты ----------
-async function loadRoom(roomId, isAdminFlow = false) {
+async function loadRoom(roomId, opts = {}) {
   try {
-    const room = await api('/api/rooms/' + roomId);
+    state.room = await api('/api/rooms/' + encodeURIComponent(roomId));
     state.roomId = roomId;
-    state.room = room;
-    
-    // Проверяем, админ ли это
-    state.isAdmin = isAdminFlow || !!localStorage.getItem('santa_admin_' + roomId);
-    if (state.isAdmin) state.adminToken = localStorage.getItem('santa_admin_' + roomId);
-    
-    state.participantToken = localStorage.getItem('santa_participant_' + roomId) || null;
+    state.adminToken = opts.adminToken || store.get('santa_admin_' + roomId);
+    state.participantToken = opts.participantToken || store.get('santa_participant_' + roomId);
+    state.tab = opts.tab || (state.adminToken ? 'admin' : 'participant');
 
     showScreen('screen-room');
     renderRoom();
@@ -94,32 +109,44 @@ async function loadRoom(roomId, isAdminFlow = false) {
   }
 }
 
+async function reloadRoom() {
+  state.room = await api('/api/rooms/' + state.roomId);
+  renderRoom();
+}
+
 // ---------- Рендер комнаты ----------
 function renderRoom() {
   const r = state.room;
+  const isAdmin = !!state.adminToken;
+  const tab = isAdmin ? state.tab : 'participant';
+
   $('room-title').textContent = r.name;
   $('room-desc').textContent = r.description || '';
+  show('room-desc', !!r.description);
 
+  show('tabs', isAdmin);
+  $('tab-admin').classList.toggle('active', tab === 'admin');
+  $('tab-participant').classList.toggle('active', tab === 'participant');
+  show('admin-view', tab === 'admin');
+  show('participant-view', tab === 'participant');
+
+  // На вкладке организатора есть свой список с кнопками удаления
+  show('public-participants', tab === 'participant' && !r.drawn);
   $('public-count').textContent = r.participants.length;
   renderList($('public-list'), r.participants, false);
-  $('public-participants').classList.toggle('hidden', r.drawn);
 
-  const isAdmin = state.isAdmin;
-  $('admin-panel').classList.toggle('hidden', !isAdmin);
-  
-  if (isAdmin) {
-    $('admin-view').classList.remove('hidden');
-    $('participant-view').classList.add('hidden');
-    renderAdmin();
-  } else {
-    // Если это обычный участник — показываем ТОЛЬКО форму входа/результат
-    $('admin-view').classList.add('hidden');
-    $('participant-view').classList.remove('hidden');
-    // Скрываем табы вообще, чтобы не путать
-    document.querySelector('.tabs').style.display = 'none';
-    renderParticipant();
-  }
+  if (isAdmin) renderAdmin();
+  renderParticipant();
 }
+
+$('tab-admin').onclick = () => {
+  state.tab = 'admin';
+  renderRoom();
+};
+$('tab-participant').onclick = () => {
+  state.tab = 'participant';
+  renderRoom();
+};
 
 function renderList(el, list, withDelete) {
   if (!list.length) {
@@ -129,31 +156,32 @@ function renderList(el, list, withDelete) {
   el.innerHTML = list
     .map(
       (p) => `
-      <div class="participant" data-id="${p.id}" style="align-items: flex-start;">
+      <div class="participant">
         <div style="flex:1">
           <div style="font-weight: 600;">${escapeHtml(p.name)}</div>
-          ${p.description ? `<div style="font-size: 0.85rem; color: #666; margin-top: 2px;">${escapeHtml(p.description)}</div>` : ''}
+          ${p.description ? `<div class="small">${escapeHtml(p.description)}</div>` : ''}
         </div>
-        ${withDelete ? `<button data-del="${p.id}">✕</button>` : ''}
+        ${withDelete ? `<button data-del="${escapeHtml(p.id)}" title="Удалить">✕</button>` : ''}
       </div>`
     )
     .join('');
 
-  if (withDelete) {
-    el.querySelectorAll('[data-del]').forEach((btn) => {
-      btn.onclick = async () => {
-        try {
-          await api(`/api/rooms/${state.roomId}/participants/${btn.dataset.del}`, {
-            method: 'DELETE',
-            body: JSON.stringify({ adminToken: state.adminToken }),
-          });
-          await reloadRoom();
-        } catch (e) {
-          showWarn($('admin-warn'), e.message);
-        }
-      };
-    });
-  }
+  el.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.onclick = async () => {
+      if (!confirm('Удалить участника?')) return;
+      try {
+        await api(`/api/rooms/${state.roomId}/participants/${btn.dataset.del}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ adminToken: state.adminToken }),
+        });
+        showWarn('admin-warn', '');
+        show('added-box', false);
+        await reloadRoom();
+      } catch (e) {
+        showWarn('admin-warn', e.message);
+      }
+    };
+  });
 }
 
 function escapeHtml(s) {
@@ -164,162 +192,160 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-// ---------- Админ-вкладка ----------
+// ---------- Вкладка организатора ----------
 function renderAdmin() {
-  const base = location.origin;
-  const invite = `${base}/room/${state.roomId}`;
-  $('invite-link').textContent = invite;
-
-  const myToken = localStorage.getItem('santa_participant_' + state.roomId);
-  if (myToken) {
-    $('admin-personal-link').textContent = `${base}/me/${myToken}`;
-  } else {
-    $('admin-personal-link').textContent = 'Вы ещё не присоединились как участник. Впишите себя в списке ниже или через вкладку.';
-  }
-
-  $('admin-count').textContent = state.room.participants.length;
-  renderList($('admin-participants'), state.room.participants, true);
-
-  $('admin-add-btn').onclick = async () => {
-    const name = $('admin-add-name').value.trim();
-    if (!name) return;
-    try {
-      await api(`/api/rooms/${state.roomId}/participants`, {
-        method: 'POST',
-        body: JSON.stringify({ name, description: '' }),
-      });
-      $('admin-add-name').value = '';
-      await reloadRoom();
-    } catch (e) {
-      showWarn($('admin-warn'), e.message);
-    }
-  };
-
-  const drawBtn = $('draw-btn');
-  drawBtn.disabled = state.room.drawn || state.room.participants.length < 2;
-  drawBtn.onclick = async () => {
-    if (!confirm('Провести жеребьёвку? После этого изменить список будет нельзя.')) return;
-    try {
-      await api(`/api/rooms/${state.roomId}/draw`, {
-        method: 'POST',
-        body: JSON.stringify({ adminToken: state.adminToken }),
-      });
-      await reloadRoom();
-      alert('Жеребьёвка проведена!');
-    } catch (e) {
-      showWarn($('admin-warn'), e.message);
-    }
-  };
+  const r = state.room;
+  $('invite-link').textContent = `${location.origin}/room/${state.roomId}`;
+  $('admin-count').textContent = r.participants.length;
+  renderList($('admin-participants'), r.participants, !r.drawn);
+  show('admin-add-form', !r.drawn);
+  $('draw-btn').disabled = r.drawn || r.participants.length < 2;
+  $('draw-btn').textContent = r.drawn ? '✅ Жеребьёвка проведена' : '🎲 Провести жеребьёвку';
 }
+
+async function addParticipant(name, description) {
+  return api(`/api/rooms/${state.roomId}/participants`, {
+    method: 'POST',
+    body: JSON.stringify({ name, description }),
+  });
+}
+
+$('admin-add-btn').onclick = async () => {
+  const name = $('admin-add-name').value.trim();
+  if (!name) {
+    showWarn('admin-warn', 'Введите имя');
+    return;
+  }
+  $('admin-add-btn').disabled = true;
+  try {
+    const res = await addParticipant(name, '');
+    $('admin-add-name').value = '';
+    $('added-name').textContent = res.name;
+    $('added-link').textContent = `${location.origin}/me/${res.token}`;
+    show('added-box', true);
+    showWarn('admin-warn', '');
+    await reloadRoom();
+  } catch (e) {
+    showWarn('admin-warn', e.message);
+  } finally {
+    $('admin-add-btn').disabled = false;
+  }
+};
+
+$('draw-btn').onclick = async () => {
+  if (!confirm('Провести жеребьёвку? После этого изменить список будет нельзя.')) return;
+  $('draw-btn').disabled = true;
+  try {
+    await api(`/api/rooms/${state.roomId}/draw`, {
+      method: 'POST',
+      body: JSON.stringify({ adminToken: state.adminToken }),
+    });
+    showWarn('admin-warn', '');
+    await reloadRoom();
+    alert('Жеребьёвка проведена!');
+  } catch (e) {
+    showWarn('admin-warn', e.message);
+    renderAdmin();
+  }
+};
 
 // ---------- Вкладка участника ----------
 function renderParticipant() {
   const token = state.participantToken;
+  show('my-result', false);
+  show('my-link-box', !!token);
+
   if (!token) {
-    $('join-name').parentElement.classList.remove('hidden');
-    $('join-desc').parentElement.classList.remove('hidden');
-    $('my-result').classList.add('hidden');
-    $('join-participant-btn').onclick = joinAsParticipant;
+    show('register-form', !state.room.drawn);
+    showWarn('join-warn', state.room.drawn ? 'Жеребьёвка уже проведена. Откройте свою личную ссылку.' : '');
     return;
   }
-  $('join-name').parentElement.classList.add('hidden');
-  $('join-desc').parentElement.classList.add('hidden');
-  $('join-participant-btn').classList.add('hidden');
+  show('register-form', false);
+  showWarn('join-warn', '');
+  $('my-link').textContent = `${location.origin}/me/${token}`;
   loadMyResult(token);
 }
 
-async function joinAsParticipant() {
+$('join-participant-btn').onclick = async () => {
   const name = $('join-name').value.trim();
   const description = $('join-desc').value.trim();
-  
   if (!name) {
-    showWarn($('join-warn'), 'Введите имя');
+    showWarn('join-warn', 'Введите имя');
     return;
   }
+  $('join-participant-btn').disabled = true;
   try {
-    const res = await api(`/api/rooms/${state.roomId}/participants`, {
-      method: 'POST',
-      body: JSON.stringify({ name, description }),
-    });
+    const res = await addParticipant(name, description);
     state.participantToken = res.token;
-    localStorage.setItem('santa_participant_' + state.roomId, res.token);
-    showWarn($('join-warn'), '');
+    store.set('santa_participant_' + state.roomId, res.token);
+    $('join-name').value = '';
+    $('join-desc').value = '';
     await reloadRoom();
   } catch (e) {
-    showWarn($('join-warn'), e.message);
+    showWarn('join-warn', e.message);
+  } finally {
+    $('join-participant-btn').disabled = false;
   }
-}
+};
 
 async function loadMyResult(token) {
   try {
     const data = await api('/api/participants/' + token);
+    if (token !== state.participantToken) return;
     if (!data.drawn) {
-      $('my-result').classList.add('hidden');
-      $('join-warn').textContent = 'Вы в списке. Ждём, когда организатор проведёт жеребьёвку.';
-      $('join-participant-btn').classList.add('hidden');
+      showWarn('join-warn', `${data.participant.name}, вы в списке. Ждём, когда организатор проведёт жеребьёвку.`);
       return;
     }
-    $('my-result').classList.remove('hidden');
-    $('join-warn').textContent = '';
     $('my-receiver').textContent = data.receiver || '—';
-    
-    // Выводим пожелания подопечного
-    if (data.receiverDescription) {
-      $('my-receiver-desc').innerHTML = `<strong>Пожелания:</strong> ${escapeHtml(data.receiverDescription)}`;
-      $('my-receiver-desc').classList.remove('hidden');
-    } else {
-      $('my-receiver-desc').innerHTML = `<em>Пожелания не указаны</em>`;
-      $('my-receiver-desc').classList.remove('hidden');
-    }
+    $('my-receiver-desc').innerHTML = data.receiverDescription
+      ? `<strong>Пожелания:</strong> ${escapeHtml(data.receiverDescription)}`
+      : '<em>Пожелания не указаны</em>';
+    show('my-result', true);
   } catch (e) {
-    $('join-warn').textContent = e.message;
+    // Участника удалили — даём зарегистрироваться заново
+    if (e.status === 404 && token === state.participantToken) {
+      store.remove('santa_participant_' + state.roomId);
+      state.participantToken = null;
+      renderParticipant();
+      return;
+    }
+    showWarn('join-warn', e.message);
   }
 }
 
-// ---------- Обновление ----------
-async function reloadRoom() {
-  const room = await api('/api/rooms/' + state.roomId);
-  state.room = room;
-  renderRoom();
-}
-
 // ---------- Копирование ----------
-$('copy-invite').onclick = () => copyText($('invite-link').textContent);
-$('copy-admin-personal').onclick = () => {
-  const t = $('admin-personal-link').textContent;
-  if (t.includes('http')) copyText(t);
-};
 function copyText(text) {
-  navigator.clipboard.writeText(text).then(() => alert('Скопировано: ' + text));
+  const fallback = () => prompt('Скопируйте ссылку:', text);
+  if (!navigator.clipboard) return fallback();
+  navigator.clipboard.writeText(text).then(() => alert('Скопировано: ' + text), fallback);
 }
+$('copy-invite').onclick = () => copyText($('invite-link').textContent);
+$('copy-added').onclick = () => copyText($('added-link').textContent);
+$('copy-my-link').onclick = () => copyText($('my-link').textContent);
 
 $('room-back').onclick = () => {
   location.href = '/';
 };
 
 // ---------- Автозагрузка по URL ----------
-(function init() {
-  const path = location.pathname;
-  const roomMatch = path.match(/^\/room\/([\w-]+)$/);
+(async function init() {
+  const roomMatch = location.pathname.match(/^\/room\/([\w-]+)\/?$/);
   if (roomMatch) {
     loadRoom(roomMatch[1]);
     return;
   }
-  const meMatch = path.match(/^\/me\/([\w-]+)$/);
+  const meMatch = location.pathname.match(/^\/me\/([\w-]+)\/?$/);
   if (meMatch) {
     const token = meMatch[1];
-    localStorage.setItem('santa_me_token', token);
-    // Чтобы найти комнату, запрашиваем данные участника (сервер вернет инфу)
-    fetch('/api/participants/' + token)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data && data.participant) {
-          // Перенаправляем на главную с токеном
-          window.location.href = '/'; 
-        }
-      })
-      .catch(() => {
-        window.location.href = '/';
-      });
+    try {
+      const data = await api('/api/participants/' + token);
+      const key = 'santa_participant_' + data.roomId;
+      // Не затираем свою регистрацию, если открыта чужая ссылка
+      if (!store.get(key)) store.set(key, token);
+      await loadRoom(data.roomId, { participantToken: token, tab: 'participant' });
+    } catch (e) {
+      alert('Не удалось открыть личную ссылку: ' + e.message);
+      location.href = '/';
+    }
   }
 })();
