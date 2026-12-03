@@ -124,24 +124,32 @@
           </div>
         </div>
 
-        <!-- Вкладка участника -->
+                <!-- Вкладка участника -->
         <div id="participant-view" class="hidden">
-          <div class="small">Введите своё имя, чтобы присоединиться к команде:</div>
-          <div class="row" style="margin-top:.6rem">
-            <input id="join-name" placeholder="Ваше имя" />
-            <button class="btn btn-dark" id="join-participant-btn">Войти</button>
+          <h3 style="color:#1e3b2f; margin-bottom: 1rem;">Присоединиться к игре</h3>
+          
+          <div class="field">
+            <label>Ваше имя</label>
+            <input id="join-name" placeholder="Например: Александр" />
           </div>
-          <div class="warn" id="join-warn"></div>
+          
+          <div class="field">
+            <label>Пожелания к подарку / О себе (необязательно)</label>
+            <textarea id="join-desc" placeholder="Что вы любите, что хотите получить, или просто пару слов о себе..."></textarea>
+          </div>
 
-          <div id="my-result" class="result hidden">
+          <button class="btn btn-dark" id="join-participant-btn" style="width: 100%; margin-top: 0.5rem;">Войти в игру</button>
+          <div class="warn" id="join-warn" style="margin-top: 0.8rem;"></div>
+
+          <div id="my-result" class="result hidden" style="margin-top: 1.5rem;">
             <h3>🎉 Вы — Тайный Санта для:</h3>
             <div class="receiver" id="my-receiver"></div>
             <div class="small" style="margin-top:.8rem">
               Сохраните эту страницу. По этой ссылке вы всегда увидите своего подопечного.
             </div>
+            <div id="my-receiver-desc" class="small" style="margin-top: 1rem; padding: 1rem; background: #fff; border-radius: 1rem;"></div>
           </div>
         </div>
-      </div>
 
       <!-- Общий список для всех (до жеребьёвки) -->
       <div id="public-participants" style="margin-top:1.5rem">

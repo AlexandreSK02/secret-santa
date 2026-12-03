@@ -27,11 +27,18 @@ async function initDb() {
       name TEXT NOT NULL,
       token TEXT NOT NULL UNIQUE,
       receiver_id TEXT,
+      description TEXT DEFAULT '',
       FOREIGN KEY (room_id) REFERENCES rooms(id)
     );
 
     CREATE INDEX IF NOT EXISTS idx_participants_room ON participants(room_id);
+    
+    -- Безопасное добавление колонки, если таблица уже была создана ранее
+    DO $$ 
+    BEGIN 
+      IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='participants' AND column_name='description') THEN
+        ALTER TABLE participants ADD COLUMN description TEXT DEFAULT '';
+      END IF;
+    END $$;
   `);
 }
-
-module.exports = { pool, initDb };

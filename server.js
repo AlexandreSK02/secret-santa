@@ -15,7 +15,7 @@ async function getRoom(roomId) {
 
 async function getParticipants(roomId) {
   const res = await pool.query(
-    'SELECT id, name FROM participants WHERE room_id = $1 ORDER BY id',
+    'SELECT id, name, description FROM participants WHERE room_id = $1 ORDER BY id',
     [roomId]
   );
   return res.rows;
@@ -91,10 +91,12 @@ app.post('/api/rooms/:roomId/participants', async (req, res) => {
     if (!room) return res.status(404).json({ error: 'Комната не найдена' });
     if (room.drawn) return res.status(400).json({ error: 'Жеребьёвка уже проведена' });
 
-    const { name } = req.body;
+    const { name, description } = req.body;
     if (!name || !name.trim()) return res.status(400).json({ error: 'Имя обязательно' });
 
     const cleanName = name.trim();
+    const cleanDesc = (description || '').trim();
+
     const existing = await pool.query(
       'SELECT 1 FROM participants WHERE room_id = $1 AND name = $2',
       [room.id, cleanName]
@@ -106,10 +108,10 @@ app.post('/api/rooms/:roomId/participants', async (req, res) => {
     const id = nanoid(12);
     const token = nanoid(32);
     await pool.query(
-      'INSERT INTO participants (id, room_id, name, token) VALUES ($1, $2, $3, $4)',
-      [id, room.id, cleanName, token]
+      'INSERT INTO participants (id, room_id, name, token, description) VALUES ($1, $2, $3, $4, $5)',
+      [id, room.id, cleanName, token, cleanDesc]
     );
-    res.json({ id, name: cleanName, token });
+    res.json({ id, name: cleanName, token, description: cleanDesc });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Ошибка сервера' });
@@ -223,15 +225,16 @@ app.get('/api/participants/:token', async (req, res) => {
       });
     }
 
-    const receiverResult = await pool.query('SELECT name FROM participants WHERE id = $1', [
+      const receiverResult = await pool.query('SELECT name, description FROM participants WHERE id = $1', [
       row.receiver_id,
     ]);
     const receiver = receiverResult.rows[0];
 
-    res.json({
+        res.json({
       drawn: true,
       participant: { name: row.name, roomName: row.room_name },
       receiver: receiver ? receiver.name : null,
+      receiverDescription: receiver ? receiver.description : null, // <-- Добавили это
     });
   } catch (e) {
     console.error(e);
