@@ -42,3 +42,5 @@ async function initDb() {
     END $$;
   `);
 }
+
+module.exports = { pool, initDb };
