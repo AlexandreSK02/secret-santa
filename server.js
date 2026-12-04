@@ -118,6 +118,47 @@ app.post('/api/rooms/:roomId/participants', async (req, res) => {
   }
 });
 
+// ---------- Список участников с личными токенами (только организатор) ----------
+// POST, чтобы adminToken не попадал в URL и логи
+app.post('/api/rooms/:roomId/admin/participants', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.admin_token !== req.body.adminToken) {
+      return res.status(403).json({ error: 'Нет прав' });
+    }
+    const result = await pool.query(
+      'SELECT id, name, description, token FROM participants WHERE room_id = $1 ORDER BY id',
+      [room.id]
+    );
+    res.json({ participants: result.rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
+// ---------- Изменить пожелания участника (только организатор) ----------
+app.patch('/api/rooms/:roomId/participants/:participantId', async (req, res) => {
+  try {
+    const room = await getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Комната не найдена' });
+    if (room.admin_token !== req.body.adminToken) {
+      return res.status(403).json({ error: 'Нет прав' });
+    }
+    const description = String(req.body.description || '').trim();
+    const result = await pool.query(
+      'UPDATE participants SET description = $1 WHERE id = $2 AND room_id = $3 RETURNING id',
+      [description, req.params.participantId, room.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Участник не найден' });
+    res.json({ ok: true, description });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
+
 // ---------- Удалить участника ----------
 app.delete('/api/rooms/:roomId/participants/:participantId', async (req, res) => {
   try {

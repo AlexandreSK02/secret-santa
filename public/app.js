@@ -133,7 +133,7 @@ function renderRoom() {
   // На вкладке организатора есть свой список с кнопками удаления
   show('public-participants', tab === 'participant' && !r.drawn);
   $('public-count').textContent = r.participants.length;
-  renderList($('public-list'), r.participants, false);
+  renderList($('public-list'), r.participants);
 
   if (isAdmin) renderAdmin();
   renderParticipant();
@@ -148,7 +148,7 @@ $('tab-participant').onclick = () => {
   renderRoom();
 };
 
-function renderList(el, list, withDelete) {
+function renderList(el, list) {
   if (!list.length) {
     el.innerHTML = '<div class="muted">Пока никого нет</div>';
     return;
@@ -161,27 +161,9 @@ function renderList(el, list, withDelete) {
           <div style="font-weight: 600;">${escapeHtml(p.name)}</div>
           ${p.description ? `<div class="small">${escapeHtml(p.description)}</div>` : ''}
         </div>
-        ${withDelete ? `<button data-del="${escapeHtml(p.id)}" title="Удалить">✕</button>` : ''}
       </div>`
     )
     .join('');
-
-  el.querySelectorAll('[data-del]').forEach((btn) => {
-    btn.onclick = async () => {
-      if (!confirm('Удалить участника?')) return;
-      try {
-        await api(`/api/rooms/${state.roomId}/participants/${btn.dataset.del}`, {
-          method: 'DELETE',
-          body: JSON.stringify({ adminToken: state.adminToken }),
-        });
-        showWarn('admin-warn', '');
-        show('added-box', false);
-        await reloadRoom();
-      } catch (e) {
-        showWarn('admin-warn', e.message);
-      }
-    };
-  });
 }
 
 function escapeHtml(s) {
@@ -193,15 +175,112 @@ function escapeHtml(s) {
 }
 
 // ---------- Вкладка организатора ----------
+const drafts = new Map(); // несохранённые правки пожеланий
+let adminPeople = [];
+let adminRequest = 0;
+
+const personalLink = (token) => `${location.origin}/me/${token}`;
+
 function renderAdmin() {
   const r = state.room;
   $('invite-link').textContent = `${location.origin}/room/${state.roomId}`;
   $('admin-count').textContent = r.participants.length;
-  renderList($('admin-participants'), r.participants, !r.drawn);
   show('admin-add-form', !r.drawn);
   $('draw-btn').disabled = r.drawn || r.participants.length < 2;
   $('draw-btn').textContent = r.drawn ? '✅ Жеребьёвка проведена' : '🎲 Провести жеребьёвку';
+  loadAdminList();
 }
+
+async function loadAdminList() {
+  const request = ++adminRequest;
+  try {
+    const data = await api(`/api/rooms/${state.roomId}/admin/participants`, {
+      method: 'POST',
+      body: JSON.stringify({ adminToken: state.adminToken }),
+    });
+    if (request !== adminRequest) return;
+    // id случайные, поэтому для удобства сортируем по имени
+    adminPeople = data.participants.sort((x, y) => x.name.localeCompare(y.name, 'ru', { numeric: true }));
+    renderAdminList();
+  } catch (e) {
+    showWarn('admin-warn', e.message);
+  }
+}
+
+function renderAdminList() {
+  const el = $('admin-participants');
+  show('copy-all', adminPeople.length > 0);
+  if (!adminPeople.length) {
+    el.innerHTML = '<div class="muted">Пока никого нет</div>';
+    return;
+  }
+  el.innerHTML = '';
+  adminPeople.forEach((p, i) => {
+    const link = personalLink(p.token);
+    const card = document.createElement('div');
+    card.className = 'person';
+    card.innerHTML = `
+      <div class="person-head">
+        <span>${i + 1}. ${escapeHtml(p.name)}</span>
+        ${state.room.drawn ? '' : '<button class="del-btn" title="Удалить">✕</button>'}
+      </div>
+      <textarea maxlength="1000" placeholder="Пожелания / о человеке"></textarea>
+      <div class="person-actions">
+        <button class="copy-btn save">Сохранить пожелания</button>
+      </div>
+      <div class="link-box">${escapeHtml(link)}</div>
+      <div class="person-actions">
+        <button class="copy-btn copy">Скопировать ссылку</button>
+        <a href="${escapeHtml(link)}" target="_blank" rel="noopener">Открыть</a>
+      </div>`;
+
+    const area = card.querySelector('textarea');
+    const save = card.querySelector('.save');
+    area.value = drafts.has(p.id) ? drafts.get(p.id) : p.description || '';
+    area.oninput = () => {
+      drafts.set(p.id, area.value);
+      save.textContent = 'Сохранить пожелания';
+    };
+    save.onclick = async () => {
+      try {
+        const res = await api(`/api/rooms/${state.roomId}/participants/${p.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ adminToken: state.adminToken, description: area.value }),
+        });
+        drafts.delete(p.id);
+        p.description = res.description;
+        const pub = state.room.participants.find((x) => x.id === p.id);
+        if (pub) pub.description = res.description;
+        save.textContent = '✓ Сохранено';
+        showWarn('admin-warn', '');
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+    card.querySelector('.copy').onclick = () => copyText(link);
+
+    const del = card.querySelector('.del-btn');
+    if (del) {
+      del.onclick = async () => {
+        if (!confirm(`Удалить участника «${p.name}»?`)) return;
+        try {
+          await api(`/api/rooms/${state.roomId}/participants/${p.id}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ adminToken: state.adminToken }),
+          });
+          drafts.delete(p.id);
+          await reloadRoom();
+        } catch (e) {
+          alert(e.message);
+        }
+      };
+    }
+    el.appendChild(card);
+  });
+}
+
+$('copy-all').onclick = () =>
+  copyText(adminPeople.map((p) => `${p.name}: ${personalLink(p.token)}`).join('\n'));
 
 async function addParticipant(name, description) {
   return api(`/api/rooms/${state.roomId}/participants`, {
@@ -218,17 +297,45 @@ $('admin-add-btn').onclick = async () => {
   }
   $('admin-add-btn').disabled = true;
   try {
-    const res = await addParticipant(name, '');
+    await addParticipant(name, $('admin-add-desc').value.trim());
     $('admin-add-name').value = '';
-    $('added-name').textContent = res.name;
-    $('added-link').textContent = `${location.origin}/me/${res.token}`;
-    show('added-box', true);
+    $('admin-add-desc').value = '';
     showWarn('admin-warn', '');
     await reloadRoom();
   } catch (e) {
     showWarn('admin-warn', e.message);
   } finally {
     $('admin-add-btn').disabled = false;
+  }
+};
+
+$('bulk-add-btn').onclick = async () => {
+  const lines = $('bulk-input').value.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) {
+    showWarn('admin-warn', 'Введите хотя бы одно имя');
+    return;
+  }
+  $('bulk-add-btn').disabled = true;
+  const failed = [];
+  const errors = [];
+  try {
+    for (const line of lines) {
+      const [name, ...rest] = line.split('|');
+      try {
+        await addParticipant(name.trim(), rest.join('|').trim());
+      } catch (e) {
+        failed.push(line);
+        errors.push(`${name.trim() || line}: ${e.message}`);
+      }
+    }
+    // Недобавленные строки остаются в поле
+    $('bulk-input').value = failed.join('\n');
+    showWarn('admin-warn', errors.join('; '));
+    await reloadRoom();
+  } catch (e) {
+    showWarn('admin-warn', e.message);
+  } finally {
+    $('bulk-add-btn').disabled = false;
   }
 };
 
@@ -320,7 +427,6 @@ function copyText(text) {
   navigator.clipboard.writeText(text).then(() => alert('Скопировано: ' + text), fallback);
 }
 $('copy-invite').onclick = () => copyText($('invite-link').textContent);
-$('copy-added').onclick = () => copyText($('added-link').textContent);
 $('copy-my-link').onclick = () => copyText($('my-link').textContent);
 
 $('room-back').onclick = () => {
@@ -340,8 +446,8 @@ $('room-back').onclick = () => {
     try {
       const data = await api('/api/participants/' + token);
       const key = 'santa_participant_' + data.roomId;
-      // Не затираем свою регистрацию, если открыта чужая ссылка
-      if (!store.get(key)) store.set(key, token);
+      // Не затираем свою регистрацию; организатору чужие ссылки не запоминаем
+      if (!store.get(key) && !store.get('santa_admin_' + data.roomId)) store.set(key, token);
       await loadRoom(data.roomId, { participantToken: token, tab: 'participant' });
     } catch (e) {
       alert('Не удалось открыть личную ссылку: ' + e.message);

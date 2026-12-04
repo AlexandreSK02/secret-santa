@@ -44,6 +44,13 @@
     .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
     .tab { background: #e7dfd1; border: none; padding: .5rem 1rem; border-radius: 2rem; cursor: pointer; font-weight: 600; color: #3b5e4e; }
     .tab.active { background: #1e3b2f; color: #fff; }
+    .admin-list { display: flex; flex-direction: column; gap: .8rem; margin: 1rem 0; }
+    .person { background: #f8f4ec; border: 1px solid #e7dfd1; border-radius: 1.2rem; padding: 1rem; }
+    .person-head { display: flex; justify-content: space-between; align-items: center; gap: .6rem; font-weight: 600; }
+    .person textarea { min-height: 50px; margin-top: .6rem; font-size: .9rem; }
+    .person-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .4rem; }
+    .person a { color: #1e3b2f; font-size: .85rem; }
+    .del-btn { background: transparent; border: 1px solid #e0cbc0; color: #aa3e2b; border-radius: 2rem; padding: .2rem .7rem; cursor: pointer; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -102,19 +109,24 @@
         <button class="copy-btn" id="copy-invite">Скопировать</button>
 
         <h3 class="block">Участники <span class="badge" id="admin-count">0</span></h3>
-        <div class="participants" id="admin-participants"></div>
+        <div class="admin-list" id="admin-participants"></div>
+        <button class="copy-btn hidden" id="copy-all">Скопировать все ссылки</button>
 
-        <div id="admin-add-form">
-          <div class="row">
-            <input id="admin-add-name" placeholder="Имя участника" />
-            <button class="btn btn-dark" id="admin-add-btn">Добавить</button>
+        <div id="admin-add-form" class="block">
+          <h3>Добавить участника</h3>
+          <div class="field">
+            <input id="admin-add-name" placeholder="Имя участника" maxlength="60" />
           </div>
-          <div class="small" style="margin-top:.4rem">Себя регистрируйте на вкладке «Я участник».</div>
-        </div>
-        <div id="added-box" class="result hidden">
-          <div class="small">Личная ссылка для <strong id="added-name"></strong>. Отправьте её этому человеку: она показывается только сейчас.</div>
-          <div class="link-box" id="added-link"></div>
-          <button class="copy-btn" id="copy-added">Скопировать</button>
+          <div class="field">
+            <textarea id="admin-add-desc" placeholder="Пожелания / о человеке (необязательно)" maxlength="1000"></textarea>
+          </div>
+          <button class="btn btn-dark" id="admin-add-btn">Добавить</button>
+
+          <h3 class="block">Добавить списком</h3>
+          <div class="field">
+            <textarea id="bulk-input" rows="6" placeholder="Один человек на строку: Имя | пожелания&#10;Аня | книги&#10;Борис"></textarea>
+          </div>
+          <button class="btn btn-dark" id="bulk-add-btn">Добавить всех</button>
         </div>
         <div class="warn" id="admin-warn"></div>
 
