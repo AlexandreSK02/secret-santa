@@ -373,3 +373,103 @@ initDb()
     console.error('Не удалось инициализировать базу данных:', err);
     process.exit(1);
   });
+
+// Страница просмотра отзывов: /admin/feedback?key=ВАШ_КЛЮЧ
+app.get('/admin/feedback', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || 'santa_secret_key';
+  if (req.query.key !== adminKey) {
+    return res.status(403).send('<h1>403 — Доступ запрещён</h1><p>Укажите верный ?key= в адресе.</p>');
+  }
+
+  try {
+    const result = await pool.query(
+      'SELECT id, author, message, created_at FROM feedback ORDER BY created_at DESC'
+    );
+    const rows = result.rows;
+
+    const itemsHtml = rows.length
+      ? rows
+          .map((r) => {
+            const dateStr = new Date(Number(r.created_at)).toLocaleString('ru-RU', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            });
+            const safeAuthor = String(r.author || 'Аноним')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
+            const safeMsg = String(r.message)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/\n/g, '<br>');
+
+            return `
+              <div class="fb-card" id="fb-${r.id}">
+                <div class="fb-top">
+                  <strong>${safeAuthor}</strong>
+                  <span>${dateStr}</span>
+                </div>
+                <div class="fb-body">${safeMsg}</div>
+                <button class="del" onclick="delFb(${r.id})">Удалить</button>
+              </div>`;
+          })
+          .join('')
+      : '<p class="empty">Отзывов пока нет.</p>';
+
+    res.send(`<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Отзывы — Тайный Санта</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b3b2e; color: #1e3b2f; padding: 1.5rem; display: flex; justify-content: center; }
+    .wrap { max-width: 720px; width: 100%; background: #fefcf7; border-radius: 1.5rem; padding: 2rem; }
+    h1 { margin-bottom: 1rem; font-size: 1.6rem; }
+    .fb-card { background: #f8f4ec; border: 1px solid #e7dfd1; border-radius: 1rem; padding: 1rem; margin-bottom: 1rem; }
+    .fb-top { display: flex; justify-content: space-between; font-size: .85rem; color: #5c6b62; margin-bottom: .5rem; gap: .5rem; }
+    .fb-body { line-height: 1.5; margin-bottom: .8rem; word-break: break-word; }
+    .del { background: transparent; border: 1px solid #e0cbc0; color: #aa3e2b; border-radius: 1rem; padding: .25rem .75rem; cursor: pointer; font-size: .85rem; }
+    .del:hover { background: #f8e3dc; }
+    .empty { color: #6c7b72; font-style: italic; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>💬 Отзывы пользователей (${rows.length})</h1>
+    ${itemsHtml}
+  </div>
+  <script>
+    const key = new URLSearchParams(location.search).get('key');
+    async function delFb(id) {
+      if (!confirm('Удалить этот отзыв?')) return;
+      const r = await fetch('/api/admin/feedback/' + id + '?key=' + encodeURIComponent(key), { method: 'DELETE' });
+      if (r.ok) document.getElementById('fb-' + id)?.remove();
+      else alert('Ошибка при удалении');
+    }
+  </script>
+</body>
+</html>`);
+  } catch (e) {
+    console.error(e);
+    res.status(500).send('Ошибка сервера');
+  }
+});
+
+// Удаление отзыва
+app.delete('/api/admin/feedback/:id', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || 'santa_secret_key';
+  if (req.query.key !== adminKey) {
+    return res.status(403).json({ error: 'Доступ запрещён' });
+  }
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Некорректный ID' });
+    await pool.query('DELETE FROM feedback WHERE id = $1', [id]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
