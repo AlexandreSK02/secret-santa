@@ -420,6 +420,53 @@ async function loadMyResult(token) {
   }
 }
 
+// ---------- Статистика посещений и обратная связь ----------
+async function trackVisit() {
+  try {
+    const data = await api('/api/visit', { method: 'POST' });
+    $('visitor-count').textContent = data.uniqueVisitors;
+  } catch (_) {
+    $('visitor-count').textContent = '—';
+  }
+}
+
+$('toggle-feedback').onclick = () => {
+  $('feedback-box').classList.toggle('hidden');
+  showWarn('fb-status', '');
+};
+
+$('fb-cancel').onclick = () => {
+  show('feedback-box', false);
+  showWarn('fb-status', '');
+};
+
+$('fb-submit').onclick = async () => {
+  const author = $('fb-author').value.trim();
+  const message = $('fb-message').value.trim();
+  if (!message) {
+    showWarn('fb-status', 'Пожалуйста, введите текст сообщения');
+    return;
+  }
+
+  $('fb-submit').disabled = true;
+  try {
+    await api('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ author, message }),
+    });
+    $('fb-author').value = '';
+    $('fb-message').value = '';
+    showWarn('fb-status', '✅ Спасибо! Ваше сообщение отправлено.');
+    setTimeout(() => show('feedback-box', false), 2000);
+  } catch (e) {
+    showWarn('fb-status', e.message);
+  } finally {
+    $('fb-submit').disabled = false;
+  }
+};
+
+trackVisit();
+
 // ---------- Копирование ----------
 function copyText(text) {
   const fallback = () => prompt('Скопируйте ссылку:', text);

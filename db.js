@@ -1,7 +1,5 @@
 const { Pool } = require('pg');
 
-// Render автоматически передаёт DATABASE_URL, если вы свяжете базу с сервисом.
-// Используем Internal URL (быстрее и без SSL внутри сети Render).
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL?.includes('render.com')
@@ -9,7 +7,6 @@ const pool = new Pool({
     : false,
 });
 
-// Создание таблиц при старте (идемпотентно)
 async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS rooms (
@@ -33,13 +30,27 @@ async function initDb() {
 
     CREATE INDEX IF NOT EXISTS idx_participants_room ON participants(room_id);
     
-    -- Безопасное добавление колонки, если таблица уже была создана ранее
     DO $$ 
     BEGIN 
       IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='participants' AND column_name='description') THEN
         ALTER TABLE participants ADD COLUMN description TEXT DEFAULT '';
       END IF;
     END $$;
+
+    -- Таблица уникальных посетителей
+    CREATE TABLE IF NOT EXISTS visitors (
+      visitor_hash TEXT PRIMARY KEY,
+      first_seen BIGINT NOT NULL,
+      last_seen BIGINT NOT NULL
+    );
+
+    -- Таблица обратной связи
+    CREATE TABLE IF NOT EXISTS feedback (
+      id SERIAL PRIMARY KEY,
+      author TEXT DEFAULT '',
+      message TEXT NOT NULL,
+      created_at BIGINT NOT NULL
+    );
   `);
 }
 

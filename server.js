@@ -1,9 +1,11 @@
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const { nanoid } = require('nanoid');
 const { pool, initDb } = require('./db');
 
 const app = express();
+app.set('trust proxy', 1); // 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -20,6 +22,74 @@ async function getParticipants(roomId) {
   );
   return res.rows;
 }
+
+// ---------- Учёт уникальных посетителей ----------
+app.post('/api/visit', async (req, res) => {
+  try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const ua = req.headers['user-agent'] || '';
+    // Хешируем IP + User-Agent для соблюдения приватности и разделения устройств
+    const visitorHash = crypto
+      .createHash('sha256')
+      .update(`${ip}::${ua}`)
+      .digest('hex');
+
+    const now = Date.now();
+    await pool.query(
+      `INSERT INTO visitors (visitor_hash, first_seen, last_seen)
+       VALUES ($1, $2, $2)
+       ON CONFLICT (visitor_hash) DO UPDATE SET last_seen = $2`,
+      [visitorHash, now]
+    );
+
+    const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM visitors');
+    res.json({ uniqueVisitors: countRes.rows[0].total });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка подсчёта статистики' });
+  }
+});
+
+// ---------- Обратная связь ----------
+app.post('/api/feedback', async (req, res) => {
+  try {
+    const message = String(req.body.message || '').trim();
+    const author = String(req.body.author || '').trim().slice(0, 60);
+
+    if (!message) {
+      return res.status(400).json({ error: 'Напишите текст сообщения' });
+    }
+    if (message.length > 2000) {
+      return res.status(400).json({ error: 'Сообщение слишком длинное (макс. 2000 символов)' });
+    }
+
+    await pool.query(
+      'INSERT INTO feedback (author, message, created_at) VALUES ($1, $2, $3)',
+      [author, message, Date.now()]
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Не удалось отправить отзыв' });
+  }
+});
+
+// Просмотр всех отзывов владельцем сайта: /api/admin/feedback?key=ВАШ_КЛЮЧ
+app.get('/api/admin/feedback', async (req, res) => {
+  const adminKey = process.env.ADMIN_KEY || 'santa_secret_key';
+  if (req.query.key !== adminKey) {
+    return res.status(403).json({ error: 'Доступ запрещён' });
+  }
+  try {
+    const result = await pool.query(
+      'SELECT id, author, message, to_timestamp(created_at / 1000.0) AS date FROM feedback ORDER BY created_at DESC'
+    );
+    res.json({ total: result.rows.length, feedback: result.rows });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка сервера' });
+  }
+});
 
 // ---------- Создание комнаты ----------
 app.post('/api/rooms', async (req, res) => {
